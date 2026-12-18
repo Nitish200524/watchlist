@@ -28,7 +28,7 @@ beforeAll(async () => {
 
   const season = await prisma.season.create({ data: { showId, seasonNumber: 1 } });
   const episodes = await Promise.all(
-    [1, 2, 3].map((n) => prisma.episode.create({ data: { seasonId: season.id, showId, episodeNumber: n, title: `Ep ${n}`, runtime: 30 } }))
+    [1, 2, 3].map((n) => prisma.episode.create({ data: { seasonId: season.id, showId, episodeNumber: n, title: `Ep ${n}`, runtime: 30, airDate: new Date("2020-01-01") } }))
   );
   episodeIds = episodes.map((e) => e.id);
 });
