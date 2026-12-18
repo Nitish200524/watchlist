@@ -1,19 +1,23 @@
-// Watchlist database schema
-// Postgres (Neon) in production; see README for local dev setup.
+// Watchlist database schema (MongoDB)
+//
+// Runs on MongoDB (a free Atlas cluster is enough). Push the schema with
+// `npm run db:push`; there are no migrations on MongoDB.
+//
+// Ids are ObjectIds mapped to `_id`. Foreign keys are ObjectIds too.
+// MongoDB has no foreign keys, so Prisma enforces relations and the
+// `onDelete: Cascade` rules in the client (relationMode "prisma" is the only
+// mode on MongoDB). Join tables use a normal id plus a compound unique
+// instead of a compound id, which MongoDB does not support.
 //
 // NOTE: status/type fields below are plain String columns validated by TS
-// union types in src/lib/constants.ts rather than native Prisma enums. This
-// was deliberate so the app could start on SQLite (no native enum support)
-// and move to Postgres later without touching call sites. Prisma's
-// `datasource.provider` is fixed per schema file, though, so unlike the
-// connection URL, switching dialects does require this one edit.
+// union types in src/lib/constants.ts rather than native Prisma enums.
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "mongodb"
   url      = env("DATABASE_URL")
 }
 
@@ -22,7 +26,7 @@ datasource db {
 // ---------------------------------------------------------------------------
 
 model User {
-  id           String   @id @default(cuid())
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
   email        String   @unique
   username     String   @unique
   passwordHash String
@@ -50,12 +54,11 @@ model User {
   authChallenges      AuthChallenge[]
   passkeys            PasskeyCredential[]
 
-  @@index([username])
 }
 
 model Profile {
-  id        String   @id @default(cuid())
-  userId    String   @unique
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @unique @db.ObjectId
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   displayName String?
   bio       String?
@@ -70,7 +73,7 @@ model Profile {
 // ---------------------------------------------------------------------------
 
 model Genre {
-  id   String @id @default(cuid())
+  id   String @id @default(auto()) @map("_id") @db.ObjectId
   name String @unique
   slug String @unique
 
@@ -79,7 +82,7 @@ model Genre {
 }
 
 model Network {
-  id     String @id @default(cuid())
+  id     String @id @default(auto()) @map("_id") @db.ObjectId
   name   String @unique
   slug   String @unique
   logoUrl String?
@@ -88,7 +91,7 @@ model Network {
 }
 
 model Person {
-  id        String  @id @default(cuid())
+  id        String  @id @default(auto()) @map("_id") @db.ObjectId
   name      String
   slug      String  @unique
   imageUrl  String?
@@ -103,7 +106,7 @@ model Person {
 }
 
 model Character {
-  id   String @id @default(cuid())
+  id   String @id @default(auto()) @map("_id") @db.ObjectId
   name String
 
   showCharacters ShowCharacter[]
@@ -120,7 +123,7 @@ model Character {
 
 // status: RETURNING | ENDED | CANCELLED | IN_PRODUCTION | PLANNED
 model Show {
-  id            String     @id @default(cuid())
+  id            String     @id @default(auto()) @map("_id") @db.ObjectId
   title         String
   originalTitle String?
   slug          String     @unique
@@ -135,7 +138,7 @@ model Show {
   backdropUrl   String?
   popularity    Float      @default(0)
   voteAverage   Float?
-  networkId     String?
+  networkId     String? @db.ObjectId
   network       Network?   @relation(fields: [networkId], references: [id])
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
@@ -151,12 +154,11 @@ model Show {
   favorites   Favorite[]
 
   @@index([title])
-  @@index([slug])
 }
 
 model Season {
-  id           String   @id @default(cuid())
-  showId       String
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  showId       String @db.ObjectId
   show         Show     @relation(fields: [showId], references: [id], onDelete: Cascade)
   seasonNumber Int
   title        String?
@@ -171,10 +173,10 @@ model Season {
 }
 
 model Episode {
-  id            String   @id @default(cuid())
-  seasonId      String
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  seasonId      String @db.ObjectId
   season        Season   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
-  showId        String
+  showId        String @db.ObjectId
   show          Show     @relation(fields: [showId], references: [id], onDelete: Cascade)
   episodeNumber Int
   title         String
@@ -194,21 +196,23 @@ model Episode {
 }
 
 model ShowGenre {
-  showId  String
-  genreId String
+  id      String @id @default(auto()) @map("_id") @db.ObjectId
+  showId  String @db.ObjectId
+  genreId String @db.ObjectId
   show    Show  @relation(fields: [showId], references: [id], onDelete: Cascade)
   genre   Genre @relation(fields: [genreId], references: [id], onDelete: Cascade)
 
-  @@id([showId, genreId])
+  @@unique([showId, genreId])
+  @@index([genreId])
 }
 
 model ShowCast {
-  id          String     @id @default(cuid())
-  showId      String
+  id          String     @id @default(auto()) @map("_id") @db.ObjectId
+  showId      String @db.ObjectId
   show        Show       @relation(fields: [showId], references: [id], onDelete: Cascade)
-  personId    String
+  personId    String @db.ObjectId
   person      Person     @relation(fields: [personId], references: [id], onDelete: Cascade)
-  characterId String?
+  characterId String? @db.ObjectId
   character   Character? @relation(fields: [characterId], references: [id])
   role        String     @default("actor") // actor | creator | director | writer
   billingOrder Int?
@@ -218,22 +222,22 @@ model ShowCast {
 }
 
 model ShowCharacter {
-  id          String    @id @default(cuid())
-  showId      String
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  showId      String @db.ObjectId
   show        Show      @relation(fields: [showId], references: [id], onDelete: Cascade)
-  characterId String
+  characterId String @db.ObjectId
   character   Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
 
   @@unique([showId, characterId])
 }
 
 model EpisodeCast {
-  id          String     @id @default(cuid())
-  episodeId   String
+  id          String     @id @default(auto()) @map("_id") @db.ObjectId
+  episodeId   String @db.ObjectId
   episode     Episode    @relation(fields: [episodeId], references: [id], onDelete: Cascade)
-  personId    String
+  personId    String @db.ObjectId
   person      Person     @relation(fields: [personId], references: [id], onDelete: Cascade)
-  characterId String?
+  characterId String? @db.ObjectId
   character   Character? @relation(fields: [characterId], references: [id])
 
   @@index([episodeId])
@@ -244,7 +248,7 @@ model EpisodeCast {
 // ---------------------------------------------------------------------------
 
 model Movie {
-  id            String    @id @default(cuid())
+  id            String    @id @default(auto()) @map("_id") @db.ObjectId
   title         String
   originalTitle String?
   slug          String    @unique
@@ -271,25 +275,26 @@ model Movie {
   favorites   Favorite[]
 
   @@index([title])
-  @@index([slug])
 }
 
 model MovieGenre {
-  movieId String
-  genreId String
+  id      String @id @default(auto()) @map("_id") @db.ObjectId
+  movieId String @db.ObjectId
+  genreId String @db.ObjectId
   movie   Movie @relation(fields: [movieId], references: [id], onDelete: Cascade)
   genre   Genre @relation(fields: [genreId], references: [id], onDelete: Cascade)
 
-  @@id([movieId, genreId])
+  @@unique([movieId, genreId])
+  @@index([genreId])
 }
 
 model MovieCast {
-  id          String     @id @default(cuid())
-  movieId     String
+  id          String     @id @default(auto()) @map("_id") @db.ObjectId
+  movieId     String @db.ObjectId
   movie       Movie      @relation(fields: [movieId], references: [id], onDelete: Cascade)
-  personId    String
+  personId    String @db.ObjectId
   person      Person     @relation(fields: [personId], references: [id], onDelete: Cascade)
-  characterId String?
+  characterId String? @db.ObjectId
   character   Character? @relation(fields: [characterId], references: [id])
   role        String     @default("actor") // actor | director | writer
   billingOrder Int?
@@ -304,10 +309,10 @@ model MovieCast {
 
 // status: PLANNED | WATCHING | PAUSED | COMPLETED | DROPPED
 model UserShow {
-  id        String      @id @default(cuid())
-  userId    String
+  id        String      @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String @db.ObjectId
   user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  showId    String
+  showId    String @db.ObjectId
   show      Show        @relation(fields: [showId], references: [id], onDelete: Cascade)
   status    String      @default("PLANNED")
   addedAt   DateTime    @default(now())
@@ -318,10 +323,10 @@ model UserShow {
 }
 
 model UserMovie {
-  id        String      @id @default(cuid())
-  userId    String
+  id        String      @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String @db.ObjectId
   user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  movieId   String
+  movieId   String @db.ObjectId
   movie     Movie       @relation(fields: [movieId], references: [id], onDelete: Cascade)
   status    String      @default("PLANNED")
   addedAt   DateTime    @default(now())
@@ -335,10 +340,10 @@ model UserMovie {
 // the presence of at least one event, which also makes rewatches and
 // imported historical dates first-class instead of a boolean flag.
 model EpisodeWatch {
-  id           String   @id @default(cuid())
-  userId       String
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId       String @db.ObjectId
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  episodeId    String
+  episodeId    String @db.ObjectId
   episode      Episode  @relation(fields: [episodeId], references: [id], onDelete: Cascade)
   watchedAt    DateTime
   source       String   @default("manual") // manual | import | api | seed
@@ -353,10 +358,10 @@ model EpisodeWatch {
 }
 
 model MovieWatch {
-  id           String   @id @default(cuid())
-  userId       String
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId       String @db.ObjectId
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  movieId      String
+  movieId      String @db.ObjectId
   movie        Movie    @relation(fields: [movieId], references: [id], onDelete: Cascade)
   watchedAt    DateTime
   source       String   @default("manual")
@@ -373,8 +378,8 @@ model MovieWatch {
 // and statistics screens without re-scanning WatchEvent history each time.
 // Always derivable from EpisodeWatch/MovieWatch. Never a source of truth.
 model DailyWatchActivity {
-  id            String   @id @default(cuid())
-  userId        String
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId        String @db.ObjectId
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   date          String   // YYYY-MM-DD in the user's timezone
   episodeCount  Int      @default(0)
@@ -384,19 +389,18 @@ model DailyWatchActivity {
   updatedAt     DateTime @updatedAt
 
   @@unique([userId, date])
-  @@index([userId, date])
 }
 
 // targetType: SHOW | SEASON | EPISODE | MOVIE
 model Rating {
-  id        String   @id @default(cuid())
-  userId    String
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String @db.ObjectId
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   targetType String
-  showId    String?
-  episodeId String?
+  showId    String? @db.ObjectId
+  episodeId String? @db.ObjectId
   episode   Episode? @relation(fields: [episodeId], references: [id], onDelete: Cascade)
-  movieId   String?
+  movieId   String? @db.ObjectId
   movie     Movie?   @relation(fields: [movieId], references: [id], onDelete: Cascade)
   score     Int      // 1-10
   createdAt DateTime @default(now())
@@ -408,13 +412,13 @@ model Rating {
 
 // type: LOVE | LIKE | MEH | DISLIKE | MIND_BLOWN | FUNNY | SAD | SCARY
 model Reaction {
-  id        String   @id @default(cuid())
-  userId    String
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String @db.ObjectId
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   type      String
-  episodeId String?
+  episodeId String? @db.ObjectId
   episode   Episode? @relation(fields: [episodeId], references: [id], onDelete: Cascade)
-  movieId   String?
+  movieId   String? @db.ObjectId
   movie     Movie?   @relation(fields: [movieId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
 
@@ -423,13 +427,13 @@ model Reaction {
 
 // targetType: SHOW | MOVIE
 model Favorite {
-  id        String   @id @default(cuid())
-  userId    String
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String @db.ObjectId
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   targetType String
-  showId    String?
+  showId    String? @db.ObjectId
   show      Show?    @relation(fields: [showId], references: [id], onDelete: Cascade)
-  movieId   String?
+  movieId   String? @db.ObjectId
   movie     Movie?   @relation(fields: [movieId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
 
@@ -438,8 +442,8 @@ model Favorite {
 }
 
 model CustomList {
-  id          String   @id @default(cuid())
-  userId      String
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId      String @db.ObjectId
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   name        String
   description String?
@@ -454,12 +458,12 @@ model CustomList {
 }
 
 model CustomListItem {
-  id        String   @id @default(cuid())
-  listId    String
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  listId    String @db.ObjectId
   list      CustomList @relation(fields: [listId], references: [id], onDelete: Cascade)
-  showId    String?
+  showId    String? @db.ObjectId
   show      Show?    @relation(fields: [showId], references: [id], onDelete: Cascade)
-  movieId   String?
+  movieId   String? @db.ObjectId
   movie     Movie?   @relation(fields: [movieId], references: [id], onDelete: Cascade)
   position  Int      @default(0)
   addedAt   DateTime @default(now())
@@ -473,7 +477,7 @@ model CustomListItem {
 // ---------------------------------------------------------------------------
 
 model Badge {
-  id          String   @id @default(cuid())
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
   key         String   @unique // stable machine key referenced by the rules engine
   name        String
   description String
@@ -485,10 +489,10 @@ model Badge {
 }
 
 model UserBadge {
-  id        String   @id @default(cuid())
-  userId    String
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String @db.ObjectId
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  badgeId   String
+  badgeId   String @db.ObjectId
   badge     Badge    @relation(fields: [badgeId], references: [id], onDelete: Cascade)
   earnedAt  DateTime @default(now())
 
@@ -502,8 +506,8 @@ model UserBadge {
 
 // type: UPCOMING_EPISODE | NEW_EPISODE | IMPORT_COMPLETE | IMPORT_NEEDS_ATTENTION | BADGE_EARNED | RECOMMENDATION
 model Notification {
-  id        String    @id @default(cuid())
-  userId    String
+  id        String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String @db.ObjectId
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   type      String
   title     String
@@ -521,16 +525,15 @@ model Notification {
 
 // entityType: SHOW | MOVIE | PERSON | EPISODE
 model ExternalId {
-  id         String @id @default(cuid())
+  id         String @id @default(auto()) @map("_id") @db.ObjectId
   entityType String
   provider   String // e.g. "tmdb" | "imdb" | "tvdb" | "local"
-  externalId String
-
-  showId   String?
+  externalId String @db.ObjectId
+  showId   String? @db.ObjectId
   show     Show?   @relation(fields: [showId], references: [id], onDelete: Cascade)
-  movieId  String?
+  movieId  String? @db.ObjectId
   movie    Movie?  @relation(fields: [movieId], references: [id], onDelete: Cascade)
-  personId String?
+  personId String? @db.ObjectId
   person   Person? @relation(fields: [personId], references: [id], onDelete: Cascade)
 
   lastSyncedAt DateTime?
@@ -547,8 +550,8 @@ model ExternalId {
 
 // status: PENDING | VALIDATING | EXTRACTING | MAPPING | MATCHING | NEEDS_REVIEW | IMPORTING | COMPLETED | FAILED | CANCELLED
 model ImportJob {
-  id           String   @id @default(cuid())
-  userId       String
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId       String @db.ObjectId
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   sourceName   String
   sourceKind   String   // "zip" | "csv"
@@ -571,8 +574,8 @@ model ImportJob {
 }
 
 model ImportFile {
-  id         String    @id @default(cuid())
-  importJobId String
+  id         String    @id @default(auto()) @map("_id") @db.ObjectId
+  importJobId String @db.ObjectId
   importJob  ImportJob @relation(fields: [importJobId], references: [id], onDelete: Cascade)
   filename   String
   detectedKind String? // "shows" | "movies" | "episodes" | "ratings" | "unknown"
@@ -586,10 +589,10 @@ model ImportFile {
 
 // status: PENDING | MATCHED | AMBIGUOUS | UNMATCHED | DUPLICATE | ERROR | RESOLVED | SKIPPED
 model ImportRow {
-  id           String   @id @default(cuid())
-  importJobId  String
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  importJobId  String @db.ObjectId
   importJob    ImportJob  @relation(fields: [importJobId], references: [id], onDelete: Cascade)
-  importFileId String
+  importFileId String @db.ObjectId
   importFile   ImportFile @relation(fields: [importFileId], references: [id], onDelete: Cascade)
   rowNumber    Int
   rawData      String   // JSON of the original row, preserved verbatim
@@ -608,8 +611,8 @@ model ImportRow {
 // ---------------------------------------------------------------------------
 
 model PasswordResetToken {
-  id        String    @id @default(cuid())
-  userId    String
+  id        String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String @db.ObjectId
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   tokenHash String    @unique
   expiresAt DateTime
@@ -624,7 +627,8 @@ model PasswordResetToken {
 // account. A missing row means sessionVersion 0. Kept off the User table on
 // purpose so the core table never changes.
 model SecuritySettings {
-  userId            String    @id
+  id                String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId            String    @unique @db.ObjectId
   user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   sessionVersion    Int       @default(0)
   passwordChangedAt DateTime?
@@ -633,7 +637,8 @@ model SecuritySettings {
 }
 
 model RateLimitCounter {
-  key            String    @id
+  id             String    @id @default(auto()) @map("_id") @db.ObjectId
+  key            String    @unique
   count          Int
   windowStartsAt DateTime
   lockedUntil    DateTime?
@@ -646,7 +651,8 @@ model RateLimitCounter {
 // wrong or missing first code never turns it on. The secret is AES-256-GCM
 // encrypted with the user id as additional data.
 model TotpCredential {
-  userId       String    @id
+  id           String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId       String    @unique @db.ObjectId
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   secretEnc    String
   enabledAt    DateTime?
@@ -656,8 +662,8 @@ model TotpCredential {
 }
 
 model RecoveryCode {
-  id        String    @id @default(cuid())
-  userId    String
+  id        String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String @db.ObjectId
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   codeHash  String
   usedAt    DateTime?
@@ -669,8 +675,8 @@ model RecoveryCode {
 // Short-lived single-use values: WebAuthn challenges plus hashed secrets for
 // the login ticket, step-up grant and session rotation permit.
 model AuthChallenge {
-  id        String    @id @default(cuid())
-  userId    String
+  id        String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String @db.ObjectId
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   purpose   String
   value     String
@@ -687,8 +693,8 @@ model AuthChallenge {
 // credentialId is the public id the browser sends back. publicKey is the COSE
 // public key. Nothing here is secret. The private key never leaves the device.
 model PasskeyCredential {
-  id           String    @id @default(cuid())
-  userId       String
+  id           String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId       String @db.ObjectId
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   credentialId String    @unique
   publicKey    Bytes
