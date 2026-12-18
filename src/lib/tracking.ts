@@ -192,9 +192,8 @@ export async function setMovieStatus(userId: string, movieId: string, status: st
   return { ...result, movieWatchId };
 }
 
-// SQLite's Prisma connector rejects `null` inside a composite-unique
-// `where` (uniqueness across NULLs is provider-dependent), so favorite/
-// rating lookups use findFirst + create/update instead of upsert here.
+// Prisma rejects `null` inside a composite-unique `where`, so favorite/rating
+// lookups use findFirst + create/update instead of upsert here.
 
 export async function toggleFavorite(userId: string, targetType: "SHOW" | "MOVIE", id: string) {
   const existing = await prisma.favorite.findFirst({

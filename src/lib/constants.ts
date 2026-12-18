@@ -1,8 +1,6 @@
 /**
- * SQLite has no native enum type, so status/type columns are plain strings
- * validated against these TS unions at the application layer. Switching to
- * Postgres later can promote these back to native Prisma enums without any
- * call-site changes, since values are identical.
+ * Status/type columns are plain strings validated against these TS unions at
+ * the application layer (the MongoDB schema stores them as strings).
  */
 
 export const SHOW_STATUSES = ["RETURNING", "ENDED", "CANCELLED", "IN_PRODUCTION", "PLANNED"] as const;
