@@ -1,9 +1,11 @@
+import { TEST_DB_AVAILABLE } from "../security/helpers/testEnv";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { markEpisodeWatched, markShowWatched, getShowProgress } from "@/lib/tracking";
 
 /**
- * Integration tests against the real (local SQLite) Prisma client. Creates
+ * Integration tests against the real Prisma client and a MongoDB test database
+ * (set TEST_DATABASE_URL, otherwise skipped). Creates
  * an isolated test user/show and cleans up via cascade delete afterward.
  * Never touches the demo user's data.
  */
@@ -13,6 +15,7 @@ let showId: string;
 let episodeIds: string[] = [];
 
 beforeAll(async () => {
+  if (!TEST_DB_AVAILABLE) return;
   const user = await prisma.user.create({
     data: { email: "vitest-tracking@example.com", username: "vitest_tracking", passwordHash: "x" },
   });
@@ -31,11 +34,12 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (!TEST_DB_AVAILABLE) return;
   await prisma.user.delete({ where: { id: userId } }).catch(() => {});
   await prisma.show.delete({ where: { id: showId } }).catch(() => {});
 });
 
-describe("episode watch tracking", () => {
+describe.skipIf(!TEST_DB_AVAILABLE)("episode watch tracking", () => {
   it("marking an episode watched creates exactly one watch event", async () => {
     await markEpisodeWatched(userId, episodeIds[0]);
     const count = await prisma.episodeWatch.count({ where: { userId, episodeId: episodeIds[0] } });
