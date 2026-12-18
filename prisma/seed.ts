@@ -234,7 +234,7 @@ async function main() {
       where: { userId: demoUser.id, targetType: "SHOW", showId: glassHorizon.id, movieId: null },
     });
     if (!existingFavorite) {
-      await prisma.favorite.create({ data: { userId: demoUser.id, targetType: "SHOW", showId: glassHorizon.id } });
+      await prisma.favorite.create({ data: { userId: demoUser.id, targetType: "SHOW", showId: glassHorizon.id, movieId: null } });
     }
 
     const allEpisodes = glassHorizon.seasons.flatMap((s) => s.episodes).sort((a, b) => a.episodeNumber - b.episodeNumber);
@@ -255,7 +255,7 @@ async function main() {
       where: { userId: demoUser.id, targetType: "SHOW", showId: glassHorizon.id, episodeId: null, movieId: null },
     });
     if (!existingRating) {
-      await prisma.rating.create({ data: { userId: demoUser.id, targetType: "SHOW", showId: glassHorizon.id, score: 9 } });
+      await prisma.rating.create({ data: { userId: demoUser.id, targetType: "SHOW", showId: glassHorizon.id, episodeId: null, movieId: null, score: 9 } });
     }
   }
 
