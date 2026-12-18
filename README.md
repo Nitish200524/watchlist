@@ -215,6 +215,7 @@ MongoDB-specific notes:
   `RateLimitCounter` use an `id` plus a unique `userId` / `key`.
 - The rate limiter (`src/lib/security/rateLimit.ts`) uses Prisma conditional updates instead of
   raw SQL.
+- On MongoDB a missing field does not match a `field: null` filter, so rows that are later filtered on a nullable field (`usedAt`, `enabledAt`, `lockedUntil`, …) are created with an explicit `null`.
 - Ids that come from URLs must be 24-character hex ObjectIds. Malformed ones return 404
   (`src/lib/objectId.ts`, `src/lib/apiError.ts`).
 
