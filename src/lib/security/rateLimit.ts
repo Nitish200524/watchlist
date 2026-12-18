@@ -2,10 +2,8 @@ import { prisma } from "@/lib/prisma";
 import { sha256Hex } from "./tokens";
 
 /**
- * Small database-backed rate limiter. Counters live in Postgres, not memory,
- * because serverless instances do not share memory. The increment is a
- * single atomic statement so concurrent requests cannot both read the same
- * count.
+ * Small database-backed rate limiter. Counters live in the database, not memory,
+ * because serverless instances do not share memory.
  */
 
 export function limiterKey(scope: string, identifier: string): string {
@@ -27,23 +25,56 @@ export function clientIp(headers: HeaderBag): string {
   return readHeader(headers, "x-real-ip") ?? "unknown";
 }
 
-/** Counts one event in a fixed window. Resets the count when the window has passed. */
+/**
+ * Counts one event in a fixed window. Resets the count when the window has passed.
+ * Each step is a single conditional update, so MongoDB applies the increment
+ * atomically and concurrent requests cannot both read the same count.
+ */
 export async function hit(key: string, windowSec: number): Promise<{ count: number; lockedUntil: Date | null }> {
   const now = new Date();
   const cutoff = new Date(now.getTime() - windowSec * 1000);
-  const rows = await prisma.$queryRaw<{ count: number; lockedUntil: Date | null }[]>`
-    INSERT INTO "RateLimitCounter" ("key", "count", "windowStartsAt", "updatedAt")
-    VALUES (${key}, 1, ${now}, ${now})
-    ON CONFLICT ("key") DO UPDATE SET
-      "count" = CASE WHEN "RateLimitCounter"."windowStartsAt" < ${cutoff} THEN 1 ELSE "RateLimitCounter"."count" + 1 END,
-      "windowStartsAt" = CASE WHEN "RateLimitCounter"."windowStartsAt" < ${cutoff} THEN ${now} ELSE "RateLimitCounter"."windowStartsAt" END,
-      "lockedUntil" = CASE
-        WHEN "RateLimitCounter"."windowStartsAt" < ${cutoff}
-         AND ("RateLimitCounter"."lockedUntil" IS NULL OR "RateLimitCounter"."lockedUntil" < ${now})
-        THEN NULL ELSE "RateLimitCounter"."lockedUntil" END,
-      "updatedAt" = ${now}
-    RETURNING "count", "lockedUntil"`;
-  return rows[0];
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // 1. Window still open: atomic increment.
+    let touched = (
+      await prisma.rateLimitCounter.updateMany({
+        where: { key, windowStartsAt: { gte: cutoff } },
+        data: { count: { increment: 1 } },
+      })
+    ).count;
+
+    // 2. Window expired: start a new one. A lock that is still active is kept.
+    if (!touched) {
+      touched = (
+        await prisma.rateLimitCounter.updateMany({
+          where: { key, windowStartsAt: { lt: cutoff }, OR: [{ lockedUntil: null }, { lockedUntil: { lt: now } }] },
+          data: { count: 1, windowStartsAt: now, lockedUntil: null },
+        })
+      ).count;
+    }
+    if (!touched) {
+      touched = (
+        await prisma.rateLimitCounter.updateMany({
+          where: { key, windowStartsAt: { lt: cutoff } },
+          data: { count: 1, windowStartsAt: now },
+        })
+      ).count;
+    }
+
+    // 3. No row yet: create it. If another request created it first, try again.
+    if (!touched) {
+      try {
+        await prisma.rateLimitCounter.create({ data: { key, count: 1, windowStartsAt: now } });
+      } catch (err) {
+        if ((err as { code?: string }).code === "P2002") continue;
+        throw err;
+      }
+    }
+
+    const row = await prisma.rateLimitCounter.findUnique({ where: { key }, select: { count: true, lockedUntil: true } });
+    if (row) return row;
+  }
+  throw new Error("Rate limiter could not record the hit");
 }
 
 export async function lock(key: string, lockSec: number): Promise<void> {
