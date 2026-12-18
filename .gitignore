@@ -1,0 +1,45 @@
+# dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+dist/
+.vercel/
+
+# environment
+.env
+.env.local
+.env.*.local
+
+# Prisma / local database
+*.db
+*.db-journal
+prisma/*.db
+prisma/*.db-journal
+
+# testing
+coverage/
+
+# logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# local tooling
+CLAUDE.md
+.claude/
+
+# misc
+/tmp
+/uploads
+*.tsbuildinfo
