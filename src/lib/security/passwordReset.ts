@@ -18,7 +18,8 @@ export async function issueResetToken(userId: string): Promise<string> {
   await prisma.$transaction([
     prisma.passwordResetToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: new Date() } }),
     prisma.passwordResetToken.create({
-      data: { userId, tokenHash: hash, expiresAt: new Date(Date.now() + RESET_TTL_MS) },
+      // Explicit null: on MongoDB a missing field does not match `usedAt: null` filters.
+      data: { userId, tokenHash: hash, usedAt: null, expiresAt: new Date(Date.now() + RESET_TTL_MS) },
     }),
   ]);
   return raw;

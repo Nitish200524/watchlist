@@ -60,7 +60,8 @@ export async function beginTotpSetup(userId: string, label: string) {
   const secretEnc = encryptSecret(secret, userId);
   await prisma.totpCredential.upsert({
     where: { userId },
-    create: { userId, secretEnc },
+    // Explicit nulls: on MongoDB a missing field does not match `field: null` filters.
+    create: { userId, secretEnc, enabledAt: null, lastUsedStep: null },
     update: { secretEnc },
   });
   const uri = otpauthUri(secret, label);

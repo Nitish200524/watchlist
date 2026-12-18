@@ -64,7 +64,7 @@ export async function hit(key: string, windowSec: number): Promise<{ count: numb
     // 3. No row yet: create it. If another request created it first, try again.
     if (!touched) {
       try {
-        await prisma.rateLimitCounter.create({ data: { key, count: 1, windowStartsAt: now } });
+        await prisma.rateLimitCounter.create({ data: { key, count: 1, windowStartsAt: now, lockedUntil: null } });
       } catch (err) {
         if ((err as { code?: string }).code === "P2002") continue;
         throw err;

@@ -21,7 +21,8 @@ export const TTL_MS: Record<ChallengePurpose, number> = {
 /** For public values such as a WebAuthn challenge. Stored as given. */
 export async function storeChallenge(userId: string, purpose: ChallengePurpose, value: string): Promise<void> {
   await prisma.authChallenge.create({
-    data: { userId, purpose, value, expiresAt: new Date(Date.now() + TTL_MS[purpose]) },
+    // Explicit null: on MongoDB a missing field does not match `usedAt: null` filters.
+    data: { userId, purpose, value, usedAt: null, expiresAt: new Date(Date.now() + TTL_MS[purpose]) },
   });
 }
 

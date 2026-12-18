@@ -28,7 +28,7 @@ export async function generateRecoveryCodes(userId: string): Promise<string[]> {
   const raw = Array.from({ length: CODE_COUNT }, randomCode);
   await prisma.$transaction([
     prisma.recoveryCode.deleteMany({ where: { userId } }),
-    prisma.recoveryCode.createMany({ data: raw.map((code) => ({ userId, codeHash: hmacHex(code) })) }),
+    prisma.recoveryCode.createMany({ data: raw.map((code) => ({ userId, codeHash: hmacHex(code), usedAt: null })) }),
   ]);
   return raw.map(formatCode);
 }
