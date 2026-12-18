@@ -528,7 +528,7 @@ model ExternalId {
   id         String @id @default(auto()) @map("_id") @db.ObjectId
   entityType String
   provider   String // e.g. "tmdb" | "imdb" | "tvdb" | "local"
-  externalId String @db.ObjectId
+  externalId String
   showId   String? @db.ObjectId
   show     Show?   @relation(fields: [showId], references: [id], onDelete: Cascade)
   movieId  String? @db.ObjectId
