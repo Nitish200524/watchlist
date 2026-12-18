@@ -1,11 +1,13 @@
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { isObjectId } from "@/lib/objectId";
 import { ListDetailBody } from "@/components/ListDetailBody";
 import type { ListItemData } from "@/components/ListItemsGrid";
 
 export default async function ListDetailPage({ params }: { params: { id: string } }) {
   const user = await requireUser();
+  if (!isObjectId(params.id)) notFound();
   const list = await prisma.customList.findUnique({
     where: { id: params.id },
     include: { items: { include: { show: true, movie: true }, orderBy: { position: "asc" } } },

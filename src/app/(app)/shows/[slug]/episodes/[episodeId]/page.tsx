@@ -9,9 +9,11 @@ import { BackButton } from "@/components/BackButton";
 import { SafeImage } from "@/components/SafeImage";
 import type { ReactionType } from "@/lib/constants";
 import { formatDate } from "@/lib/time";
+import { isObjectId } from "@/lib/objectId";
 
 export default async function EpisodeDetailPage({ params }: { params: { slug: string; episodeId: string } }) {
   const user = await requireUser();
+  if (!isObjectId(params.episodeId)) notFound();
   const episode = await prisma.episode.findUnique({
     where: { id: params.episodeId },
     include: { season: { include: { show: true } }, cast: { include: { person: true, character: true } } },
