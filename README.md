@@ -5,7 +5,21 @@ discontinued TV Time experience. It recreates the tracking workflows, statistics
 experience, and import capabilities that made TV Time useful, with its own branding, visual
 design, and data architecture.
 
-This copy runs on **MongoDB** (Prisma's MongoDB connector). A free MongoDB Atlas cluster is enough.
+Built with Next.js 14, TypeScript, Prisma, **MongoDB** and NextAuth. Show and movie data (posters, cast,
+episodes, trending lists) comes live from [TMDB](https://www.themoviedb.org/) when you add a free API key.
+
+![Home](docs/screenshots/home.png)
+
+| | |
+| --- | --- |
+| ![Discover](docs/screenshots/discover.png) | ![Show detail](docs/screenshots/show-detail.png) |
+| **Discover**: trending, popular and top-rated shelves, genre filters | **Show page**: seasons, episodes, ratings, favorites, lists |
+| ![My shows](docs/screenshots/shows.png) | ![Statistics](docs/screenshots/statistics.png) |
+| **Library** with Watching / Completed / Paused / Planned / Dropped tabs | **Statistics** from your real watch history |
+| ![Search](docs/screenshots/search.png) | ![Dark mode](docs/screenshots/home-dark.png) |
+| **Search** shows and movies | **Dark mode** |
+
+*Screenshots use a throwaway local account with a handful of real titles.*
 
 ## What's implemented
 
@@ -146,37 +160,87 @@ the natural next step before importing very large exports.
 
 ## Getting started
 
-### 1. Create a free MongoDB Atlas cluster
+You need **Node.js 22+**, a **MongoDB** database and (optional but recommended) a **TMDB API key**.
+Everything below is free.
 
-1. Sign up at [mongodb.com/cloud/atlas](https://www.mongodb.com/cloud/atlas) and create a free
-   **M0** cluster.
-2. **Database Access**: add a database user with a password.
-3. **Network Access**: allow your IP address (for local development).
-4. **Connect > Drivers**: copy the connection string, then put your user, password and a database
-   name (for example `watchlist`) in it. It looks like
-   `mongodb+srv://<user>:<password>@<cluster>.mongodb.net/watchlist?retryWrites=true&w=majority`.
-   URL-encode special characters in the password.
-
-Prisma's transactions on MongoDB need a replica set. Atlas clusters are one, so no extra setup is
-needed there. A plain local `mongod` is not a replica set and will fail on transactions.
-
-### 2. Run the app
+### 1. Get the code
 
 ```bash
+git clone https://github.com/Nitish200524/watchlist.git
+cd watchlist
 npm install
-cp .env.example .env      # set DATABASE_URL and a real NEXTAUTH_SECRET, see below
-npm run db:push           # create collections and indexes from the schema (no migrations)
-npm run db:seed           # original fictional demo catalog + a demo user with real watch history
-npm run dev                # http://localhost:3000
+cp .env.example .env
 ```
 
-Generate a secret for `.env`:
+(On Windows PowerShell use `copy .env.example .env`.)
+
+### 2. Create a MongoDB database
+
+Prisma's transactions on MongoDB need a **replica set**. MongoDB Atlas clusters are one by default.
+
+1. Sign up at [mongodb.com/cloud/atlas](https://www.mongodb.com/cloud/atlas) and create a cluster.
+   Pick the cheapest or free option shown for your account. Don't pick a paid dedicated tier (M10, M30) by accident.
+2. **Database Access**: add a database user with a password. Letters and numbers only is easiest.
+3. **Network Access**: add your current IP address.
+4. **Connect > Drivers**: copy the connection string. Put your user and password in it and add the
+   database name before the `?`:
+   `mongodb+srv://<user>:<password>@<cluster>.mongodb.net/watchlist?retryWrites=true&w=majority`
+5. Paste it into `.env` as `DATABASE_URL`.
+
+A plain local `mongod` is not a replica set and will fail on transactions. To run MongoDB locally,
+start it as a single-node replica set (`mongod --replSet rs0`, then run `rs.initiate()` once) and use
+`mongodb://127.0.0.1:27017/watchlist?replicaSet=rs0`.
+
+### 3. Set the secrets in `.env`
 
 ```bash
+# NEXTAUTH_SECRET (login sessions) and SECURITY_ENCRYPTION_KEY (encrypts authenticator-app secrets)
 node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 ```
 
-Demo login after seeding: **demo@watchlist.app** / **watchlist-demo**
+Run that twice and paste one value into each variable. Never commit `.env` (it is gitignored).
+
+### 4. Get a free TMDB API key (real shows and movies)
+
+1. Create an account at [themoviedb.org](https://www.themoviedb.org/signup) and confirm your email.
+2. Profile picture > **Settings > API > Create > Developer**. Fill in the short form (personal use).
+3. Copy the **API Key** (about 32 characters, not the long "Read Access Token").
+4. In `.env`:
+   ```
+   METADATA_PROVIDER="tmdb"
+   METADATA_TMDB_API_KEY="your-key"
+   ```
+
+Skip this step to use the built-in fictional catalog instead (`METADATA_PROVIDER="local"`, see below).
+
+### 5. Create the collections and start the app
+
+```bash
+npm run db:push           # creates collections and indexes (MongoDB has no migrations)
+npm run db:seed:badges    # loads the achievement definitions the app needs
+npm run dev               # http://localhost:3000
+```
+
+Open the site, click **Register**, create an account, then use **Discover** to search and add shows and movies.
+
+**Offline demo instead of TMDB:** `npm run db:seed` loads a fictional catalog and a demo user
+(`demo@watchlist.app` / `watchlist-demo`) with watch history, with no external calls. Use it with
+`METADATA_PROVIDER="local"`.
+
+### Optional settings
+
+| Variable | What it does |
+| --- | --- |
+| `PASSKEYS_ENABLED=true` | Turns on passkey (WebAuthn) sign-in as a second step |
+| `EMAIL_PROVIDER`, `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Sends password-reset emails. Without them, reset links print to the server console |
+| `TEST_DATABASE_URL` | Separate database for the database tests (see [Testing](#testing)) |
+
+### Troubleshooting
+
+- **`Environment variable not found: DATABASE_URL`**: you haven't created `.env` yet.
+- **Transactions or "replica set" errors**: your MongoDB is not a replica set (see step 2).
+- **Atlas connection timeouts**: your IP is not in Network Access, or the password has special characters that need URL-encoding.
+- **Discover shows the fictional demo titles**: `METADATA_PROVIDER` is not `tmdb` or the key is empty. Restart `npm run dev` after editing `.env`.
 
 ### Scripts
 
@@ -186,7 +250,8 @@ Demo login after seeding: **demo@watchlist.app** / **watchlist-demo**
 | `npm run build` | Production build |
 | `npm run start` | Run the production build |
 | `npm run db:push` | Sync `prisma/schema.prisma` to MongoDB (creates collections and indexes; MongoDB has no migrations) |
-| `npm run db:seed` | Seed the original demo catalog + demo user |
+| `npm run db:seed:badges` | Load only the achievement definitions (recommended with TMDB) |
+| `npm run db:seed` | Load badges plus the fictional demo catalog and a demo user (offline demo) |
 | `npm run db:studio` | Open Prisma Studio to browse the database |
 | `npm run test` | Run the Vitest suite once |
 | `npm run test:watch` | Run tests in watch mode |
@@ -253,3 +318,8 @@ is the same database as `DATABASE_URL`.
   supplies real `imageUrl`s.
 - OAuth login providers are not wired up (spec treats this as optional); credentials auth is
   fully functional.
+
+## Credits
+
+This product uses the TMDB API but is not endorsed or certified by TMDB. Show and movie metadata and
+images are provided by [TMDB](https://www.themoviedb.org/) and belong to their respective owners.
