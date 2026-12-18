@@ -4,8 +4,16 @@ import { getMetadataProvider } from "@/lib/metadata";
 import { prisma } from "@/lib/prisma";
 import { DiscoverCard } from "@/components/DiscoverCard";
 import { DiscoverSearchInput } from "@/components/DiscoverSearchInput";
-import { PosterCard, PosterRow } from "@/components/PosterCard";
+import { PosterRow } from "@/components/PosterCard";
 import { Section, EmptyState } from "@/components/Section";
+
+/** "★ 8.7 · 2008" under a poster, using only what the provider returned. */
+function cardSubtitle(vote?: number, date?: string): string {
+  const parts: string[] = [];
+  if (vote) parts.push(`★ ${vote.toFixed(1)}`);
+  if (date) parts.push(date.slice(0, 4));
+  return parts.join(" · ");
+}
 
 export default async function DiscoverPage({ searchParams }: { searchParams: { q?: string; genre?: string } }) {
   await requireUser();
@@ -13,7 +21,9 @@ export default async function DiscoverPage({ searchParams }: { searchParams: { q
   const query = searchParams.q?.trim() ?? "";
   const genreSlug = searchParams.genre;
 
-  const genres = await prisma.genre.findMany({ orderBy: { name: "asc" } });
+  const genres: { id: string; name: string; slug: string }[] = provider.genres
+    ? (await provider.genres()).map((g) => ({ id: g.slug, name: g.name, slug: g.slug }))
+    : await prisma.genre.findMany({ orderBy: { name: "asc" } });
 
   let searchShows: Awaited<ReturnType<typeof provider.searchShows>> = [];
   let searchMovies: Awaited<ReturnType<typeof provider.searchMovies>> = [];
@@ -26,21 +36,12 @@ export default async function DiscoverPage({ searchParams }: { searchParams: { q
 
   const trending = await provider.trending();
 
-  let genreShows: { id: string; slug: string; title: string; posterUrl: string | null }[] = [];
-  let genreMovies: { id: string; slug: string; title: string; posterUrl: string | null }[] = [];
-  if (genreSlug) {
-    const genre = genres.find((g) => g.slug === genreSlug);
-    if (genre) {
-      genreShows = await prisma.show.findMany({
-        where: { genres: { some: { genreId: genre.id } }, externalIds: { some: { provider: "tmdb" } } },
-        take: 24,
-      });
-      genreMovies = await prisma.movie.findMany({
-        where: { genres: { some: { genreId: genre.id } }, externalIds: { some: { provider: "tmdb" } } },
-        take: 24,
-      });
-    }
+  let genreShows: Awaited<ReturnType<typeof provider.searchShows>> = [];
+  let genreMovies: Awaited<ReturnType<typeof provider.searchMovies>> = [];
+  if (genreSlug && provider.byGenre) {
+    ({ shows: genreShows, movies: genreMovies } = await provider.byGenre(genreSlug));
   }
+  const shelves = !query && !genreSlug && provider.browse ? await provider.browse() : [];
 
   return (
     <div className="py-6 md:py-8">
@@ -97,16 +98,26 @@ export default async function DiscoverPage({ searchParams }: { searchParams: { q
       )}
 
       {genreSlug && (genreShows.length > 0 || genreMovies.length > 0) && (
-        <Section title={`${genres.find((g) => g.slug === genreSlug)?.name ?? "Genre"}`}>
-          <PosterRow>
-            {genreShows.map((s) => (
-              <PosterCard key={s.id} href={`/shows/${s.slug}`} title={s.title} posterUrl={s.posterUrl} subtitle="Show" />
-            ))}
-            {genreMovies.map((m) => (
-              <PosterCard key={m.id} href={`/movies/${m.slug}`} title={m.title} posterUrl={m.posterUrl} subtitle="Movie" />
-            ))}
-          </PosterRow>
-        </Section>
+        <>
+          {genreShows.length > 0 && (
+            <Section title={`${genres.find((g) => g.slug === genreSlug)?.name ?? "Genre"} shows`}>
+              <PosterRow>
+                {genreShows.map((s) => (
+                  <DiscoverCard key={s.externalId} title={s.title} posterUrl={s.posterUrl} subtitle={cardSubtitle(s.voteAverage, s.firstAirDate)} type="show" provider={s.provider} externalId={s.externalId} />
+                ))}
+              </PosterRow>
+            </Section>
+          )}
+          {genreMovies.length > 0 && (
+            <Section title={`${genres.find((g) => g.slug === genreSlug)?.name ?? "Genre"} movies`}>
+              <PosterRow>
+                {genreMovies.map((m) => (
+                  <DiscoverCard key={m.externalId} title={m.title} posterUrl={m.posterUrl} subtitle={cardSubtitle(m.voteAverage, m.releaseDate)} type="movie" provider={m.provider} externalId={m.externalId} />
+                ))}
+              </PosterRow>
+            </Section>
+          )}
+        </>
       )}
 
       {!query && !genreSlug && (
@@ -114,17 +125,30 @@ export default async function DiscoverPage({ searchParams }: { searchParams: { q
           <Section title="Trending Shows">
             <PosterRow>
               {trending.shows.map((s) => (
-                <DiscoverCard key={s.externalId} title={s.title} posterUrl={s.posterUrl} subtitle="Show" type="show" provider={s.provider} externalId={s.externalId} />
+                <DiscoverCard key={s.externalId} title={s.title} posterUrl={s.posterUrl} subtitle={cardSubtitle(s.voteAverage, s.firstAirDate)} type="show" provider={s.provider} externalId={s.externalId} />
               ))}
             </PosterRow>
           </Section>
           <Section title="Trending Movies">
             <PosterRow>
               {trending.movies.map((m) => (
-                <DiscoverCard key={m.externalId} title={m.title} posterUrl={m.posterUrl} subtitle="Movie" type="movie" provider={m.provider} externalId={m.externalId} />
+                <DiscoverCard key={m.externalId} title={m.title} posterUrl={m.posterUrl} subtitle={cardSubtitle(m.voteAverage, m.releaseDate)} type="movie" provider={m.provider} externalId={m.externalId} />
               ))}
             </PosterRow>
           </Section>
+          {shelves.map((shelf) => (
+            <Section key={shelf.title} title={shelf.title}>
+              <PosterRow>
+                {shelf.kind === "show"
+                  ? shelf.items.map((s) => (
+                      <DiscoverCard key={s.externalId} title={s.title} posterUrl={s.posterUrl} subtitle={cardSubtitle(s.voteAverage, s.firstAirDate)} type="show" provider={s.provider} externalId={s.externalId} />
+                    ))
+                  : shelf.items.map((m) => (
+                      <DiscoverCard key={m.externalId} title={m.title} posterUrl={m.posterUrl} subtitle={cardSubtitle(m.voteAverage, m.releaseDate)} type="movie" provider={m.provider} externalId={m.externalId} />
+                    ))}
+              </PosterRow>
+            </Section>
+          ))}
         </>
       )}
     </div>

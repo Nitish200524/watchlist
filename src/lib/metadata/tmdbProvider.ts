@@ -5,8 +5,14 @@ import type {
   MetaMovieSummary,
   MetaMovieDetail,
   MetaPerson,
+  MetaGenre,
+  MetaShelf,
   SearchOptions,
 } from "./types";
+
+function slugifyName(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+}
 
 const IMG_BASE = "https://image.tmdb.org/t/p";
 
@@ -158,8 +164,60 @@ export class TmdbProvider implements MetadataProvider {
       this.get<{ results: any[] }>("/trending/movie/week"),
     ]);
     return {
-      shows: tv.results.slice(0, 8).map((r) => this.showSummary(r)),
-      movies: movies.results.slice(0, 8).map((r) => this.movieSummary(r)),
+      shows: tv.results.slice(0, 20).map((r) => this.showSummary(r)),
+      movies: movies.results.slice(0, 20).map((r) => this.movieSummary(r)),
+    };
+  }
+
+  /** Extra Discover shelves, all fetched live from TMDB. */
+  async browse(): Promise<MetaShelf[]> {
+    const list = async (path: string) => (await this.get<{ results: any[] }>(path)).results.slice(0, 20);
+    const [popTv, topTv, airing, popMovies, topMovies, nowPlaying] = await Promise.all([
+      list("/tv/popular"),
+      list("/tv/top_rated"),
+      list("/tv/on_the_air"),
+      list("/movie/popular"),
+      list("/movie/top_rated"),
+      list("/movie/now_playing"),
+    ]);
+    return [
+      { title: "Popular Shows", kind: "show", items: popTv.map((r) => this.showSummary(r)) },
+      { title: "Top Rated Shows", kind: "show", items: topTv.map((r) => this.showSummary(r)) },
+      { title: "Airing Now", kind: "show", items: airing.map((r) => this.showSummary(r)) },
+      { title: "Popular Movies", kind: "movie", items: popMovies.map((r) => this.movieSummary(r)) },
+      { title: "Top Rated Movies", kind: "movie", items: topMovies.map((r) => this.movieSummary(r)) },
+      { title: "In Theaters", kind: "movie", items: nowPlaying.map((r) => this.movieSummary(r)) },
+    ];
+  }
+
+  private async genreIds(): Promise<{ tv: Map<string, number>; movie: Map<string, number>; all: MetaGenre[] }> {
+    const [tv, mv] = await Promise.all([
+      this.get<{ genres: { id: number; name: string }[] }>("/genre/tv/list"),
+      this.get<{ genres: { id: number; name: string }[] }>("/genre/movie/list"),
+    ]);
+    const tvMap = new Map(tv.genres.map((g) => [slugifyName(g.name), g.id]));
+    const mvMap = new Map(mv.genres.map((g) => [slugifyName(g.name), g.id]));
+    const names = new Map<string, string>();
+    for (const g of [...tv.genres, ...mv.genres]) names.set(slugifyName(g.name), g.name);
+    const all = [...names.entries()].map(([slug, name]) => ({ name, slug })).sort((a, b) => a.name.localeCompare(b.name));
+    return { tv: tvMap, movie: mvMap, all };
+  }
+
+  async genres(): Promise<MetaGenre[]> {
+    return (await this.genreIds()).all;
+  }
+
+  async byGenre(slug: string) {
+    const ids = await this.genreIds();
+    const tvId = ids.tv.get(slug);
+    const mvId = ids.movie.get(slug);
+    const [tv, mv] = await Promise.all([
+      tvId ? this.get<{ results: any[] }>("/discover/tv", { with_genres: String(tvId), sort_by: "popularity.desc" }) : { results: [] },
+      mvId ? this.get<{ results: any[] }>("/discover/movie", { with_genres: String(mvId), sort_by: "popularity.desc" }) : { results: [] },
+    ]);
+    return {
+      shows: tv.results.slice(0, 20).map((r) => this.showSummary(r)),
+      movies: mv.results.slice(0, 20).map((r) => this.movieSummary(r)),
     };
   }
 

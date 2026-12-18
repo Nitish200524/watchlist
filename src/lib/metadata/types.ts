@@ -112,4 +112,14 @@ export interface MetadataProvider {
   getMovie(externalId: string): Promise<MetaMovieDetail | null>;
   getPerson(externalId: string): Promise<MetaPerson | null>;
   trending(): Promise<{ shows: MetaShowSummary[]; movies: MetaMovieSummary[] }>;
+  /** Optional: extra Discover shelves (popular, top rated, ...). */
+  browse?(): Promise<MetaShelf[]>;
+  /** Optional: genre names the provider can filter by. */
+  genres?(): Promise<MetaGenre[]>;
+  /** Optional: shows and movies in one genre (slug from genres()). */
+  byGenre?(slug: string): Promise<{ shows: MetaShowSummary[]; movies: MetaMovieSummary[] }>;
 }
+
+export type MetaShelf =
+  | { title: string; kind: "show"; items: MetaShowSummary[] }
+  | { title: string; kind: "movie"; items: MetaMovieSummary[] };
