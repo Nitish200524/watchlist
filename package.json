@@ -13,6 +13,7 @@
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
+    "db:seed:badges": "tsx --env-file=.env prisma/seed.ts --badges-only",
     "db:studio": "prisma studio",
     "test": "vitest run",
     "test:watch": "vitest"

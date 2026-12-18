@@ -55,6 +55,13 @@ async function main() {
     });
   }
 
+  // `npm run db:seed:badges` stops here: just the achievement definitions the
+  // app needs, with none of the fictional demo catalog or demo user.
+  if (process.argv.includes("--badges-only")) {
+    console.log("Badge definitions seeded.");
+    return;
+  }
+
   // --- Shows ----------------------------------------------------------------
   for (const s of SEED_SHOWS) {
     const network = await ensureNetwork(s.network);
