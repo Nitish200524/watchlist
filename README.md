@@ -5,7 +5,7 @@ discontinued TV Time experience. It recreates the tracking workflows, statistics
 experience, and import capabilities that made TV Time useful, with its own branding, visual
 design, and data architecture.
 
-**Live at [watchlist-aroh.vercel.app](https://watchlist-aroh.vercel.app/).**
+This copy runs on **MongoDB** (Prisma's MongoDB connector). A free MongoDB Atlas cluster is enough.
 
 ## What's implemented
 
@@ -32,18 +32,19 @@ design, and data architecture.
 - **Export**: JSON, single-file CSV, and a ZIP of per-table CSVs, with spreadsheet
   formula-injection protection on every exported cell.
 - **Auth**: email/username + password (NextAuth credentials), per-user data isolation enforced
-  at the query layer.
+  at the query layer. Account security covers password reset, authenticator-app 2FA (TOTP via
+  `otpauth`), recovery codes and passkeys (WebAuthn, off unless `PASSKEYS_ENABLED=true`).
 - **Light/dark mode**: a manual toggle in the sidebar and on the Profile page, starting light on
   a first visit with no stored choice, and remembering whatever the user picks after that.
 - **Tests**: Vitest unit tests (CSV parsing, ZIP zip-slip protection, field mapping, streak math,
-  timezone date-keying, badge rules, CSV export sanitization) plus integration tests against the
-  real Prisma/SQLite client for watch tracking and idempotency.
+  timezone date-keying, badge rules, CSV export sanitization) plus database tests (watch
+  tracking, login, 2FA, passkeys, password reset) that run against a MongoDB test database.
 
 ## Stack
 
 - **Next.js 14** (App Router) + **TypeScript**
-- **Prisma** + **SQLite** for local dev (swap `DATABASE_URL` to Postgres for production, the
-  schema avoids native enums specifically so this swap needs no code changes)
+- **Prisma** + **MongoDB** (Atlas). The schema avoids native enums; status/type fields are
+  strings validated in TypeScript.
 - **Tailwind CSS**, an original design system with light and dark themes (no TV Time visual
   assets)
 - **NextAuth** (credentials provider)
@@ -145,10 +146,26 @@ the natural next step before importing very large exports.
 
 ## Getting started
 
+### 1. Create a free MongoDB Atlas cluster
+
+1. Sign up at [mongodb.com/cloud/atlas](https://www.mongodb.com/cloud/atlas) and create a free
+   **M0** cluster.
+2. **Database Access**: add a database user with a password.
+3. **Network Access**: allow your IP address (for local development).
+4. **Connect > Drivers**: copy the connection string, then put your user, password and a database
+   name (for example `watchlist`) in it. It looks like
+   `mongodb+srv://<user>:<password>@<cluster>.mongodb.net/watchlist?retryWrites=true&w=majority`.
+   URL-encode special characters in the password.
+
+Prisma's transactions on MongoDB need a replica set. Atlas clusters are one, so no extra setup is
+needed there. A plain local `mongod` is not a replica set and will fail on transactions.
+
+### 2. Run the app
+
 ```bash
 npm install
-cp .env.example .env      # generate a real NEXTAUTH_SECRET, see below
-npm run db:push           # create the local SQLite database from the schema
+cp .env.example .env      # set DATABASE_URL and a real NEXTAUTH_SECRET, see below
+npm run db:push           # create collections and indexes from the schema (no migrations)
 npm run db:seed           # original fictional demo catalog + a demo user with real watch history
 npm run dev                # http://localhost:3000
 ```
@@ -168,8 +185,7 @@ Demo login after seeding: **demo@watchlist.app** / **watchlist-demo**
 | `npm run dev` | Start the dev server |
 | `npm run build` | Production build |
 | `npm run start` | Run the production build |
-| `npm run db:push` | Sync `prisma/schema.prisma` to the SQLite database (dev) |
-| `npm run db:migrate` | Create a versioned migration (use once you're past rapid prototyping) |
+| `npm run db:push` | Sync `prisma/schema.prisma` to MongoDB (creates collections and indexes; MongoDB has no migrations) |
 | `npm run db:seed` | Seed the original demo catalog + demo user |
 | `npm run db:studio` | Open Prisma Studio to browse the database |
 | `npm run test` | Run the Vitest suite once |
@@ -181,15 +197,26 @@ Demo login after seeding: **demo@watchlist.app** / **watchlist-demo**
 
 See `.env.example` for the full list with comments: `DATABASE_URL`, `NEXTAUTH_SECRET`,
 `NEXTAUTH_URL`, `METADATA_PROVIDER` (`local` | `tmdb`), `METADATA_TMDB_API_KEY`,
-`DEFAULT_TIMEZONE`, `IMPORT_MAX_UPLOAD_BYTES`.
+`DEFAULT_TIMEZONE`, `IMPORT_MAX_UPLOAD_BYTES`, `SECURITY_ENCRYPTION_KEY`, `PASSKEYS_ENABLED`,
+`TEST_DATABASE_URL` (tests only).
 
 ## Database
 
-SQLite for local dev via Prisma (`prisma/schema.prisma`, `prisma/dev.db`, gitignored). SQLite
-has no native enum type, so status/type columns are plain `String` columns validated against TS
-union types in `src/lib/constants.ts` (e.g. `WatchStatus`, `ReactionType`). Switching
-`DATABASE_URL` to Postgres later can promote these back to native Prisma enums without touching
-call sites, since the values are identical. No other code changes needed.
+MongoDB via Prisma (`prisma/schema.prisma`). Ids are ObjectIds (`@id @default(auto()) @map("_id")
+@db.ObjectId`) and foreign keys are `@db.ObjectId`. Status/type columns are plain `String` columns
+validated against TS union types in `src/lib/constants.ts` (e.g. `WatchStatus`, `ReactionType`).
+
+MongoDB-specific notes:
+
+- There are no migrations. `npm run db:push` creates collections and indexes.
+- MongoDB has no foreign keys. Prisma enforces relations and `onDelete: Cascade` in the client.
+- Join tables (`ShowGenre`, `MovieGenre`) use an `id` plus a compound unique, since MongoDB has
+  no compound ids. One-row-per-user tables (`SecuritySettings`, `TotpCredential`) and
+  `RateLimitCounter` use an `id` plus a unique `userId` / `key`.
+- The rate limiter (`src/lib/security/rateLimit.ts`) uses Prisma conditional updates instead of
+  raw SQL.
+- Ids that come from URLs must be 24-character hex ObjectIds. Malformed ones return 404
+  (`src/lib/objectId.ts`, `src/lib/apiError.ts`).
 
 Full schema covers: users/profiles, shows/seasons/episodes, movies, people/characters/cast,
 genres/networks, per-user tracking state (`UserShow`/`UserMovie`), watch events
@@ -202,12 +229,15 @@ lists, badges, notifications, external IDs, and the full import job/file/row pip
 npm run test
 ```
 
-37 tests across CSV parsing (BOM/CRLF/quoted values), ZIP extraction (including a zip-slip
-rejection test built from a maliciously-named entry), CSV field-mapping/synonym recognition,
-timezone-aware date-keying, streak math (including the "watched yesterday, streak still live"
-case), badge rule evaluation, CSV export formula-injection sanitization, and an integration suite
-against the real Prisma/SQLite client verifying that marking a show watched twice doesn't
-duplicate watch events.
+Unit tests (CSV parsing, ZIP extraction including a zip-slip rejection, field mapping,
+timezone-aware date keying, streak math, badge rules, CSV export sanitization, stale-show
+detection) run with no database.
+
+Database tests (watch tracking and idempotency, login, 2FA, passkeys, password reset) are
+skipped unless `TEST_DATABASE_URL` is set in `.env`. Point it at a separate database (for
+example `watchlist_test`) on your Atlas cluster, run `npm run db:push` against it once by
+temporarily setting `DATABASE_URL` to it, then run `npm run test`. The tests refuse to run if it
+is the same database as `DATABASE_URL`.
 
 ## Known limitations / next steps
 
